@@ -1,0 +1,16 @@
+# core
+pandas
+numpy
+scikit-learn
+joblib
+python-dotenv
+PyYAML
+
+# app
+streamlit
+
+# logging helpers
+loguru
+
+# optional: for type hints
+pydantic

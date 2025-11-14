@@ -10,67 +10,75 @@ from src.logger import get_logger
 from src.models.model_registry import ModelRegistry
 from src.utils.io import load_artifact
 
-# ==========================
+# =====================================
+# Initialize Logger (VERY IMPORTANT)
+# =====================================
+logger = get_logger("app", "./logs", "INFO")
+
+# =====================================
 # Streamlit setup
-# ==========================
+# =====================================
 st.set_page_config(page_title="Car Price Predictor", page_icon="🚗", layout="centered")
 
 cfg = load_config()
-logger = get_logger("app", str(cfg.log_dir), cfg.log_level)
-
 st.title(cfg.app_title)
 st.write("Upload a CSV of car features *or* enter one record below to predict price.")
 
 tab1, tab2 = st.tabs(["Upload CSV", "Single Record"])
 
 # ==========================================================
-# TAB 1 — UPLOAD CSV MODE
+# TAB 1 — CSV UPLOAD MODE
 # ==========================================================
 with tab1:
     file = st.file_uploader("📂 Upload CSV with feature columns", type=["csv"])
+    
     if file is not None:
         df = pd.read_csv(file, low_memory=False)
         st.write("Preview of uploaded data:")
         st.dataframe(df.head())
 
         if st.button("Predict for CSV"):
+            logger.info("CSV prediction started")
+
             try:
                 df_clean = df.copy()
-                df_clean.replace('?', np.nan, inplace=True)
+                df_clean.replace("?", np.nan, inplace=True)
 
                 for col in df_clean.columns:
-                    df_clean[col] = pd.to_numeric(df_clean[col], errors='ignore')
+                    df_clean[col] = pd.to_numeric(df_clean[col], errors="ignore")
 
                 if cfg.target_column in df_clean.columns:
                     df_clean = df_clean.drop(columns=[cfg.target_column])
 
-                for col in df_clean.select_dtypes(include=['object']).columns:
-                    df_clean[col] = pd.to_numeric(df_clean[col], errors='coerce')
+                for col in df_clean.select_dtypes(include=["object"]).columns:
+                    df_clean[col] = pd.to_numeric(df_clean[col], errors="coerce")
 
                 records = df_clean.to_dict(orient="records")
                 preds = predict(records)
 
                 out = df.copy()
                 out["predicted_price"] = preds
+
+                logger.info(f"CSV prediction completed — total rows: {len(out)}")
+
                 st.success("✅ Predictions complete.")
                 st.dataframe(out.head())
 
-                csv_bytes = out.to_csv(index=False).encode('utf-8')
+                csv_bytes = out.to_csv(index=False).encode("utf-8")
                 st.download_button("⬇️ Download predictions.csv", csv_bytes, file_name="predictions.csv")
 
             except Exception as e:
-                logger.exception("Prediction failed: %s", e)
+                logger.exception("CSV prediction failed: %s", e)
                 st.error(f"Prediction failed: {e}")
 
 # ==========================================================
-# TAB 2 — SINGLE RECORD MODE WITH DROPDOWNS
+# TAB 2 — SINGLE RECORD PREDICTION
 # ==========================================================
 with tab2:
     st.subheader("🔹 Enter Features for a Single Car")
-    st.caption("Categorical fields have dropdowns; numeric fields can be typed.")
 
-    # --- Dropdown options ---
-    make_options = ["honda", "audi", "bmw", "toyota", "nissan", "mazda", "porsche", "maruti"]
+    # Dropdown values
+    make_options = ["honda", "audi", "bmw", "toyota", "nissan", "mazda", "porsche", "alfa-romero","volvo","chevrolet","jaguar","mitsubishi","plymouth","subaru","volkswagen"]
     fuel_type_options = ["gas", "diesel", "petrol"]
     aspiration_options = ["std", "turbo"]
     num_doors_options = ["two", "four"]
@@ -81,7 +89,7 @@ with tab2:
     num_cylinders_options = ["two", "three", "four", "five", "six", "eight", "twelve"]
     fuel_system_options = ["mpfi", "2bbl", "1bbl", "spfi", "4bbl", "idi", "mfi"]
 
-    # --- Input Fields (EXACT model order) ---
+    # Inputs
     symboling = st.number_input("symboling", value=0)
     normalized_losses = st.number_input("normalized-losses", value=100)
     make = st.selectbox("make", make_options)
@@ -108,7 +116,7 @@ with tab2:
     city_mpg = st.number_input("city-mpg", value=20)
     highway_mpg = st.number_input("highway-mpg", value=25)
 
-    # --- Build record dictionary (exactly matching training features) ---
+    # Build record dict
     rec = {
         "symboling": symboling,
         "normalized-losses": normalized_losses,
@@ -137,33 +145,32 @@ with tab2:
         "highway-mpg": highway_mpg
     }
 
+    # ======================
+    # Prediction button
+    # ======================
     if st.button("🚀 Predict single record"):
+        logger.info("Single record prediction started")
+
         try:
-            # 1️⃣ Load trained model pipeline
             reg = ModelRegistry(cfg.artifacts_dir)
             pipe = load_artifact(reg.model_path)
 
-            # 2️⃣ Retrieve expected columns
             expected_cols = []
             try:
                 preproc = pipe.named_steps.get("preprocessor")
                 if preproc is not None:
-                    try:
-                        expected_cols = list(preproc.feature_names_in_)
-                    except Exception:
-                        pass
-            except Exception:
+                    expected_cols = list(preproc.feature_names_in_)
+            except:
                 expected_cols = []
 
-            # 3️⃣ Create DataFrame and reindex correctly
             record_df = pd.DataFrame([rec])
             record_df = record_df.reindex(columns=expected_cols, fill_value=np.nan)
 
-            # 4️⃣ Predict
             preds = pipe.predict(record_df)
             predicted_value = preds[0]
 
-            # Format prediction as rupee-style
+            logger.info(f"Prediction result: {predicted_value}")
+
             formatted_value = f"${predicted_value:,.0f}"
             st.success(f"✅ Predicted Car Price: {formatted_value}")
 
@@ -171,4 +178,4 @@ with tab2:
             logger.exception("Single record prediction failed: %s", e)
             st.error(f"Prediction failed: {e}")
 
-st.caption("Ensure you've trained and saved artifacts via `python -m src.pipelines.train_pipeline`.")
+st.caption("Ensure you've trained your model using: `python -m src.pipelines.train_pipeline`.") 
